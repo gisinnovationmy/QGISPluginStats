@@ -1,0 +1,554 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GIS Innovation — QGIS Plugin Stats</title>
+  <script src="chart.min.js"></script>
+  <script src="chartjs-geo.umd.js"></script>
+  <script src="world.geo.js"></script>
+  <script src="data/history.js"></script>
+  <script src="data/countries.js"></script>
+  <script src="data/releases.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
+      background: #edf3f0; color: #1f2d29;
+      max-width: 1200px; margin: 0 auto; padding: 1.5rem 1.2rem 3rem;
+    }
+    header { display: flex; justify-content: space-between; align-items: flex-end;
+             flex-wrap: wrap; gap: .8rem; margin-bottom: 1.3rem; }
+    h1 { font-size: 1.55rem; margin: 0; letter-spacing: -.01em; }
+    .sub { color: #6b7c76; margin: .25rem 0 0; font-size: .88rem; }
+    .chip { background: #d9efe8; color: #0f6b5c; padding: .3rem .8rem;
+            border-radius: 999px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+
+    .panel { background: #fff; border-radius: 14px; padding: 1.1rem 1.3rem;
+             margin-bottom: 1.3rem;
+             box-shadow: 0 1px 3px rgba(15, 60, 50, .07), 0 6px 18px rgba(15, 60, 50, .05); }
+    .panel h2 { font-size: 1rem; margin: 0 0 .9rem; color: #234a41; display: flex;
+                align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+    .htag { font-size: .68rem; font-weight: 600; color: #6b8f85; background: #eef5f2;
+            border: 1px solid #ddeae4; border-radius: 999px; padding: .15rem .55rem; }
+    .hnote { font-size: .78rem; font-weight: 400; color: #8a9a94; margin-left: auto; }
+
+    /* period bar */
+    .pbar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+    .pbar .label { font-weight: 700; margin-right: .3rem; font-size: .9rem; }
+    .pbtn { padding: .35rem .75rem; border: 1px solid #d3dfd9; border-radius: 999px;
+            background: #fff; cursor: pointer; font-size: .82rem; color: #3d524b;
+            transition: all .12s; }
+    .pbtn:hover { border-color: #0f6b5c; color: #0f6b5c; }
+    .pbtn.active { background: #0f6b5c; color: #fff; border-color: #0f6b5c; }
+    .pbar input[type=date] { border: 1px solid #d3dfd9; border-radius: 8px;
+                             padding: .3rem .45rem; font: inherit; font-size: .82rem;
+                             color: #3d524b; }
+    .pbar label { font-size: .82rem; color: #6b7c76; }
+    #period-summary { margin-left: auto; color: #57716a; font-size: .85rem; font-weight: 600; }
+
+    /* plugin cards */
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: .8rem; }
+    .card { border: 1px solid #e4ece8; border-radius: 12px; padding: .85rem 1rem;
+            border-left: 4px solid var(--c, #0f6b5c);
+            transition: transform .12s, box-shadow .12s; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(15, 60, 50, .1); }
+    .card b { font-size: .82rem; color: #3d524b; font-weight: 600; }
+    .card .num { font-size: 1.55rem; font-weight: 700; line-height: 1.2; }
+    .card .delta { display: inline-block; background: #e7f3ec; color: #14805c;
+                   border-radius: 999px; padding: .12rem .55rem; font-size: .72rem;
+                   font-weight: 600; margin: .25rem 0; }
+    .card .meta { color: #8a9a94; font-size: .76rem; }
+
+    /* heatmap */
+    .dayrow { display: flex; gap: 2rem; flex-wrap: wrap; }
+    .half { flex: 1; min-width: 280px; }
+    .heat-wrap { flex: 1; min-width: 0; overflow-x: auto; padding-bottom: .3rem; }
+    .heat-months { display: grid; grid-auto-flow: column; grid-auto-columns: 12px;
+                   gap: 3px; font-size: 9px; color: #8a9a94; margin-left: 30px; height: 14px; }
+    .heat-months span { overflow: visible; white-space: nowrap; }
+    .heat-body { display: flex; gap: 4px; }
+    .heat-rows { display: grid; grid-template-rows: repeat(7, 12px); gap: 3px;
+                 font-size: 9px; color: #8a9a94; width: 26px; }
+    .heat-rows span { align-self: center; }
+    #heatmap { display: grid; grid-template-rows: repeat(7, 12px);
+               grid-auto-columns: 12px; grid-auto-flow: column; gap: 3px; }
+    .sq { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+    .legend { display: flex; align-items: center; gap: 3px; font-size: 10px;
+              color: #8a9a94; margin-top: 8px; margin-left: 30px; }
+    .legend #busiest { margin-left: 1rem; }
+    .weekday-wrap { width: 330px; }
+    .weekday-wrap b { font-size: .85rem; color: #3d524b; font-weight: 600; }
+    .weekday-chart { height: 215px; margin-top: .6rem; }
+
+    /* ranked lists */
+    .ranklist { list-style: none; padding: 0; margin: 0; font-size: .83rem; }
+    .ranklist li { padding: .4rem 0; border-bottom: 1px solid #f0f5f2; }
+    .ranklist li:last-child { border-bottom: 0; }
+    .ranklist .rl-top { display: flex; justify-content: space-between; gap: .5rem; }
+    .ranklist .rl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ranklist .rl-val { color: #6b7c76; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .ranklist .rl-bar { height: 4px; border-radius: 2px; background: #eef4f1; margin-top: 5px; }
+    .ranklist .rl-bar i { display: block; height: 100%; border-radius: 2px;
+                          background: linear-gradient(90deg, #3d9a80, #0f6b5c); }
+    .exp { font-size: .62rem; background: #fdeed3; color: #8a5a00; border-radius: 4px;
+           padding: .1rem .35rem; margin-left: .4rem; vertical-align: 1px; }
+
+    /* map */
+    .maprow { display: flex; gap: 2rem; flex-wrap: wrap; }
+    .map-wrap { flex: 1; min-width: 320px; height: 430px; }
+    .rank-wrap { width: 320px; }
+    .map-legend { display: flex; align-items: center; gap: 4px; font-size: 10px;
+                  color: #8a9a94; margin-top: 8px; }
+    .nodata { width: 12px; height: 12px; border-radius: 3px; background: #e5e5e5;
+              display: inline-block; margin-left: 10px; }
+    select { padding: .35rem .6rem; border: 1px solid #d3dfd9; border-radius: 8px;
+             background: #fff; font: inherit; font-size: .83rem; color: #3d524b; }
+    .chart-h { height: 320px; }
+    .chart-m { height: 240px; }
+    footer { color: #8a9a94; font-size: .78rem; text-align: center; margin-top: 2rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>QGIS Plugin Stats</h1>
+      <p class="sub">GIS Innovation Sdn. Bhd. · download analytics from plugins.qgis.org</p>
+    </div>
+    <span class="chip" id="updated"></span>
+  </header>
+
+  <div class="panel">
+    <div class="pbar">
+      <span class="label">Period</span>
+      <button class="pbtn" data-days="7">7 days</button>
+      <button class="pbtn" data-days="30">30 days</button>
+      <button class="pbtn" data-days="90">90 days</button>
+      <button class="pbtn active" data-days="0">All</button>
+      <label>From <input type="date" id="from"></label>
+      <label>To <input type="date" id="to"></label>
+      <span id="period-summary"></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Download trend <span class="htag">cumulative</span></h2>
+    <div class="chart-h"><canvas id="chart"></canvas></div>
+  </div>
+
+  <div class="panel">
+    <h2>New downloads per week</h2>
+    <div class="chart-m"><canvas id="weekly"></canvas></div>
+  </div>
+
+  <div class="panel">
+    <h2>Downloads per day <span class="hnote">each square is one day; darker means more downloads</span></h2>
+    <div class="dayrow">
+      <div class="heat-wrap">
+        <div class="heat-months" id="heatmap-months"></div>
+        <div class="heat-body">
+          <div class="heat-rows">
+            <span style="grid-row:1">Mon</span>
+            <span style="grid-row:3">Wed</span>
+            <span style="grid-row:5">Fri</span>
+            <span style="grid-row:7">Sun</span>
+          </div>
+          <div id="heatmap"></div>
+        </div>
+        <div class="legend">Less
+          <span class="sq" style="background:#ebedf0"></span>
+          <span class="sq" style="background:#b7e0d4"></span>
+          <span class="sq" style="background:#7cc7b0"></span>
+          <span class="sq" style="background:#3d9a80"></span>
+          <span class="sq" style="background:#0f6b5c"></span>
+          More <span id="busiest"></span>
+        </div>
+      </div>
+      <div class="weekday-wrap">
+        <b>Average new downloads by weekday</b>
+        <div class="weekday-chart"><canvas id="weekday"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dayrow">
+    <div class="half panel">
+      <h2>Most downloaded <span class="htag">period</span></h2>
+      <ol class="ranklist" id="ranking"></ol>
+    </div>
+    <div class="half panel">
+      <h2>Recent releases <span class="htag">all time</span></h2>
+      <ol class="ranklist" id="releases"></ol>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Downloads by country <span class="htag">all time</span>
+        <span class="hnote" id="countries-info"></span></h2>
+    <select id="country-plugin"></select>
+    <div class="maprow">
+      <div class="map-wrap"><canvas id="worldmap"></canvas></div>
+      <div class="rank-wrap"><ol class="ranklist" id="country-ranking"></ol></div>
+    </div>
+    <div class="map-legend">Downloads
+      <span class="sq" style="background:#e9f4f0"></span>
+      <span class="sq" style="background:#b7e0d4"></span>
+      <span class="sq" style="background:#7cc7b0"></span>
+      <span class="sq" style="background:#3d9a80"></span>
+      <span class="sq" style="background:#0f6b5c"></span>
+      <span id="map-range"></span>
+      <span class="nodata"></span> no data
+    </div>
+  </div>
+
+  <footer>
+    Data: plugins.qgis.org JSON API + public Metabase ·
+    collected daily at 08:30 by a local scheduled task
+  </footer>
+
+  <script>
+    const h = HISTORY;
+    const names = Object.keys(h.at(-1).plugins);
+    const PCOLORS = ['#0f6b5c', '#2f7fa8', '#c98a2d', '#7a6fc9',
+                     '#c0507a', '#4f9e57', '#7a8a94', '#d4a017'];
+    const palette = i => PCOLORS[i % PCOLORS.length];
+    const firstDate = h[0].date, lastDate = h.at(-1).date;
+
+    // global chart styling
+    Chart.defaults.font.family = "'Segoe UI', system-ui, -apple-system, sans-serif";
+    Chart.defaults.font.size = 11;
+    Chart.defaults.color = '#7a8a84';
+    Chart.defaults.plugins.tooltip.backgroundColor = '#12332c';
+    Chart.defaults.plugins.tooltip.cornerRadius = 8;
+    Chart.defaults.plugins.tooltip.padding = 10;
+    const GRID = { color: '#eef2f0' };
+
+    document.getElementById('updated').textContent =
+      `Last snapshot ${lastDate} · ${h.length} days`;
+
+    const isoOf = t =>
+      `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    const addDays = (iso, d) => {
+      const [y, m, dd] = iso.split('-').map(Number);
+      return isoOf(new Date(y, m - 1, dd + d)); // local date math, no UTC shift
+    };
+    const fmt = iso => new Date(iso + 'T00:00:00')
+      .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+    // latest cumulative value for plugin n at or before iso date (null = not yet released)
+    function valueAt(n, iso) {
+      for (let i = h.length - 1; i >= 0; i--) {
+        const s = h[i];
+        if (s.date <= iso && n in s.plugins) return s.plugins[n];
+      }
+      return null;
+    }
+    const periodDownloads = (n, from, to) =>
+      (valueAt(n, to) ?? 0) - (valueAt(n, addDays(from, -1)) ?? 0);
+
+    // ── charts (created once, re-fed on every period change) ──────────────
+    const lineChart = new Chart(document.getElementById('chart'), {
+      type: 'line',
+      data: { labels: [], datasets: [] },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { labels: { boxWidth: 12, boxHeight: 12, usePointStyle: true, pointStyle: 'circle' } } },
+        scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } },
+                  y: { beginAtZero: false, grid: GRID } },
+      },
+    });
+    const weeklyChart = new Chart(document.getElementById('weekly'), {
+      type: 'bar',
+      data: { labels: [], datasets: [{ label: 'All plugins', backgroundColor: '#2f7fa8', borderRadius: 3, data: [] }] },
+      options: {
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 } },
+                  y: { beginAtZero: true, grid: GRID } },
+      },
+    });
+
+    const dowOf = iso => { // Monday = 0
+      const [y, m, d] = iso.split('-').map(Number);
+      return (new Date(y, m - 1, d).getDay() + 6) % 7;
+    };
+    const weekKey = d => {
+      const [y, m, dd] = d.split('-').map(Number);
+      const t = new Date(y, m - 1, dd);
+      t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); // back to Monday
+      return isoOf(t);
+    };
+
+    function renderCards(from, to) {
+      const el = document.getElementById('cards');
+      el.innerHTML = '';
+      names.forEach((n, i) => {
+        const cur = valueAt(n, to) ?? 0;
+        const delta = periodDownloads(n, from, to);
+        const nCountries = (COUNTRIES.plugins[n] || []).length;
+        el.innerHTML +=
+          `<div class="card" style="--c:${palette(i)}">
+             <b>${n}</b>
+             <div class="num">${cur.toLocaleString()}</div>
+             <span class="delta">+${delta.toLocaleString()} in period</span>
+             <div class="meta">${nCountries} countries reached</div>
+           </div>`;
+      });
+    }
+
+    function updateCharts(from, to) {
+      const fh = h.filter(s => s.date >= from && s.date <= to);
+      lineChart.data = {
+        labels: fh.map(s => s.date),
+        datasets: names.map((n, i) => ({
+          label: n,
+          borderColor: palette(i),
+          backgroundColor: palette(i),
+          borderWidth: 2,
+          tension: 0.25,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          data: fh.map(s => s.plugins[n] ?? null),
+        })),
+      };
+      lineChart.update();
+
+      const weekly = {};
+      names.forEach(n => {
+        let prev = valueAt(n, addDays(from, -1));
+        fh.forEach(s => {
+          if (!(n in s.plugins)) return;
+          const cur = s.plugins[n];
+          weekly[weekKey(s.date)] = (weekly[weekKey(s.date)] || 0) + (prev === null ? cur : cur - prev);
+          prev = cur;
+        });
+      });
+      const wk = Object.keys(weekly).sort();
+      weeklyChart.data.labels = wk;
+      weeklyChart.data.datasets[0].data = wk.map(w => weekly[w]);
+      weeklyChart.update();
+    }
+
+    // ── downloads-per-day heatmap + weekday averages ────────────────────
+    const RAMP = ['#ebedf0', '#b7e0d4', '#7cc7b0', '#3d9a80', '#0f6b5c'];
+    const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const weekdayChart = new Chart(document.getElementById('weekday'), {
+      type: 'bar',
+      data: { labels: WEEKDAYS, datasets: [{ backgroundColor: '#0f6b5c', borderRadius: 4, data: [] }] },
+      options: {
+        indexAxis: 'y', maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true, grid: GRID }, y: { grid: { display: false } } },
+      },
+    });
+
+    // {date: new downloads that day, all plugins} — consistent with periodTotals
+    function dailyNew(from, to) {
+      const fh = h.filter(s => s.date >= from && s.date <= to);
+      const daily = {};
+      names.forEach(n => {
+        let prev = valueAt(n, addDays(from, -1));
+        fh.forEach(s => {
+          if (!(n in s.plugins)) return;
+          const cur = s.plugins[n];
+          daily[s.date] = (daily[s.date] || 0) + (prev === null ? cur : cur - prev);
+          prev = cur;
+        });
+      });
+      return daily;
+    }
+
+    function renderHeatmap(from, to) {
+      const daily = dailyNew(from, to);
+      const grid = document.getElementById('heatmap');
+      const monthRow = document.getElementById('heatmap-months');
+      grid.innerHTML = '';
+      monthRow.innerHTML = '';
+
+      const dates = [];
+      for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+      const max = Math.max(1, ...Object.values(daily));
+      const busiest = { date: null, n: 0 };
+      const startDow = dowOf(from);
+
+      dates.forEach((d, i) => {
+        const v = daily[d] || 0;
+        if (v > busiest.n) { busiest.date = d; busiest.n = v; }
+        const cell = document.createElement('div');
+        cell.className = 'sq';
+        cell.style.gridColumn = Math.floor((startDow + i) / 7) + 1;
+        cell.style.gridRow = dowOf(d) + 1;
+        cell.style.background = RAMP[v === 0 ? 0 : Math.min(4, Math.ceil(v / max * 4))];
+        cell.title = `${d}: ${v.toLocaleString()} download${v === 1 ? '' : 's'}`;
+        grid.appendChild(cell);
+      });
+
+      const nCols = Math.ceil((startDow + dates.length) / 7);
+      let prevMonth = -1;
+      for (let c = 1; c <= nCols; c++) {
+        const lbl = document.createElement('span');
+        const firstIdx = c === 1 ? 0 : (c - 1) * 7 - startDow;
+        if (firstIdx >= 0 && firstIdx < dates.length) {
+          const [y, m] = dates[firstIdx].split('-').map(Number);
+          if (m !== prevMonth) {
+            lbl.textContent = new Date(y, m - 1, 1)
+              .toLocaleDateString('en-GB', { month: 'short' });
+            prevMonth = m;
+          }
+        }
+        monthRow.appendChild(lbl);
+      }
+
+      document.getElementById('busiest').textContent = busiest.date
+        ? `Busiest day: ${busiest.date}, ${busiest.n.toLocaleString()}`
+        : '';
+    }
+
+    function updateWeekday(from, to) {
+      const daily = dailyNew(from, to);
+      const sum = new Array(7).fill(0), cnt = new Array(7).fill(0);
+      for (const [d, v] of Object.entries(daily)) sum[dowOf(d)] += v;
+      for (let d = from; d <= to; d = addDays(d, 1)) cnt[dowOf(d)]++;
+      weekdayChart.data.datasets[0].data =
+        sum.map((s, i) => (cnt[i] ? Math.round(s / cnt[i]) : 0));
+      weekdayChart.update();
+    }
+
+    // ── most-downloaded ranking (period-aware) + recent releases ─────────
+    function renderRanking(from, to) {
+      const total = names.reduce((a, n) => a + periodDownloads(n, from, to), 0);
+      const rows = names
+        .map(n => ({ n, v: periodDownloads(n, from, to), total: valueAt(n, to) ?? 0 }))
+        .sort((a, b) => b.v - a.v);
+      const max = Math.max(1, ...rows.map(r => r.v));
+      document.getElementById('ranking').innerHTML = rows.map((r, i) =>
+        `<li><div class="rl-top">
+           <span class="rl-name">${i + 1}. ${r.n}</span>
+           <span class="rl-val">+${r.v.toLocaleString()} · ${total ? (r.v / total * 100).toFixed(1) : 0}% · ${r.total.toLocaleString()} total</span>
+         </div><div class="rl-bar"><i style="width:${r.v / max * 100}%"></i></div></li>`
+      ).join('');
+    }
+
+    function renderReleases() {
+      const rows = Object.entries(RELEASES.plugins)
+        .flatMap(([pkg, vs]) => vs.map(v => ({ pkg, ...v })))
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 12);
+      const max = Math.max(1, ...rows.map(r => r.downloads));
+      document.getElementById('releases').innerHTML = rows.map(r =>
+        `<li><div class="rl-top">
+           <span class="rl-name">${r.pkg} — v${r.version}${r.experimental ? '<span class="exp">experimental</span>' : ''}</span>
+           <span class="rl-val">${fmt(r.date)} · ${r.downloads.toLocaleString()}</span>
+         </div><div class="rl-bar"><i style="width:${r.downloads / max * 100}%"></i></div></li>`
+      ).join('');
+    }
+    renderReleases();
+
+    // ── downloads by country: choropleth map + ranked list ───────────────
+    Chart.register(ChartGeo.ChoroplethController, ChartGeo.ProjectionScale,
+                   ChartGeo.ColorScale, ChartGeo.GeoFeature);
+    const feats = WORLD.features.filter(f => f.properties.name !== 'Antarctica');
+    const outlineNoAnt = { ...WORLD, features: feats };
+    const a2Of = f => {
+      const p = f.properties;
+      return p.iso_a2 !== '-99' ? p.iso_a2 : p.wb_a2;
+    };
+    const teal = t => {
+      const L = (a, b) => Math.round(a + (b - a) * t);
+      return `rgb(${L(233, 15)},${L(245, 107)},${L(240, 92)})`;
+    };
+    const mapChart = new Chart(document.getElementById('worldmap'), {
+      type: 'choropleth',
+      data: { labels: feats.map(f => f.properties.name), datasets: [{ outline: outlineNoAnt, data: [] }] },
+      options: {
+        maintainAspectRatio: false,
+        showOutline: true,
+        showGraticule: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: c =>
+            `${c.raw.feature.properties.name}: ${c.raw.value == null ? 'no data' : c.raw.value.toLocaleString()}` } },
+        },
+        scales: {
+          projection: { axis: 'x', projection: 'equirectangular' },
+          color: { axis: 'x', display: false, interpolate: teal, missing: '#e5e5e5' },
+        },
+      },
+    });
+
+    const sel = document.getElementById('country-plugin');
+    ['All plugins', ...names].forEach(n => sel.add(new Option(n, n)));
+    document.getElementById('countries-info').textContent =
+      `as of ${COUNTRIES.fetched} · country recorded since ${COUNTRIES.since}`;
+
+    function renderCountries(pkg) {
+      const totals = {}, byA2 = {};
+      (pkg === 'All plugins' ? names : [pkg]).forEach(p =>
+        (COUNTRIES.plugins[p] || []).forEach(c => {
+          totals[c.name] = (totals[c.name] || 0) + c.downloads;
+          byA2[c.code] = (byA2[c.code] || 0) + c.downloads;
+        }));
+      const grand = Object.values(totals).reduce((a, b) => a + b, 0);
+      const top = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, 12);
+      const max = Math.max(1, ...Object.values(totals));
+
+      mapChart.data.datasets[0].data =
+        feats.map(f => ({ feature: f, value: byA2[a2Of(f)] ?? null }));
+      mapChart.update();
+      document.getElementById('map-range').textContent = `1 – ${max.toLocaleString()}`;
+
+      document.getElementById('country-ranking').innerHTML = top.map(([name, v], i) =>
+        `<li><div class="rl-top">
+           <span class="rl-name">${i + 1}. ${name}</span>
+           <span class="rl-val">${v.toLocaleString()} · ${(v / grand * 100).toFixed(1)}%</span>
+         </div><div class="rl-bar"><i style="width:${v / max * 100}%"></i></div></li>`
+      ).join('');
+    }
+    sel.onchange = () => renderCountries(sel.value);
+
+    // ── period controls ─────────────────────────────────────────────────
+    const fromEl = document.getElementById('from');
+    const toEl = document.getElementById('to');
+    const summaryEl = document.getElementById('period-summary');
+    const btns = document.querySelectorAll('.pbtn');
+    fromEl.min = toEl.min = firstDate;
+    fromEl.max = toEl.max = lastDate;
+
+    function applyPeriod() {
+      const from = fromEl.value, to = toEl.value;
+      const days = Math.round((new Date(to) - new Date(from)) / 864e5) + 1;
+      const total = names.reduce((a, n) => a + periodDownloads(n, from, to), 0);
+      summaryEl.textContent =
+        `${fmt(from)} – ${fmt(to)} · ${days} days · +${total.toLocaleString()} downloads`;
+      renderCards(from, to);
+      updateCharts(from, to);
+      renderHeatmap(from, to);
+      updateWeekday(from, to);
+      renderRanking(from, to);
+    }
+
+    function setDays(d) {
+      toEl.value = lastDate;
+      fromEl.value = d ? addDays(lastDate, -(d - 1)) : firstDate;
+      applyPeriod();
+    }
+    btns.forEach(b => b.onclick = () => {
+      btns.forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      setDays(+b.dataset.days);
+    });
+    [fromEl, toEl].forEach(el => el.onchange = () => {
+      btns.forEach(x => x.classList.remove('active'));
+      applyPeriod();
+    });
+
+    setDays(0);
+    renderCountries('All plugins');
+  </script>
+</body>
+</html>
